@@ -1,0 +1,42 @@
+{
+  "displayName": "ProtRL Reinforcement-Learning Finetuning",
+  "description": "Finetune ProtGPT3-112M on your own scored protein sequences with reinforcement learning (weighted DPO or GRPO) so it generates sequences that score higher. Live loss and reward-correlation curves, best-epoch model, and a sampler for the models it trains.",
+  "gpuType": "L40S",
+  "memory": "32Gi",
+  "cpu": 4,
+  "inputs": [
+    {
+      "name": "baseModel",
+      "type": "dropdown",
+      "options": ["AI4PD/ProtGPT3-112M"],
+      "default": "AI4PD/ProtGPT3-112M",
+      "required": true,
+      "displayName": "Base Model",
+      "descr": "Pretrained ProtGPT3 checkpoint to start from."
+    },
+    {
+      "name": "csvFile",
+      "type": "file",
+      "extension": ["csv"],
+      "required": true,
+      "displayName": "Training Data (CSV)",
+      "descr": "One row per sequence, with a column of amino-acid sequences and a column of scores. Scores can come from an assay, a predictor, or any metric you want to optimize for. At least 10 usable rows with at least two different scores."
+    },
+    {
+      "name": "sequenceColumn",
+      "type": "text",
+      "required": true,
+      "default": "sequence",
+      "displayName": "Sequence Column",
+      "descr": "Name of the CSV column holding the amino-acid sequences."
+    },
+    {
+      "name": "rewardColumn",
+      "type": "text",
+      "required": true,
+      "default": "reward",
+      "displayName": "Score Column",
+      "descr": "Name of the CSV column holding the score to optimize. Higher is treated as better, so invert the sign first if lower is better for your metric."
+    }
+  ]
+}

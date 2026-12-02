@@ -1,0 +1,25 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: lint
+        run: uvx ruff check --line-length 120 .
+      - name: validate the custom-tool folder (local, no auth)
+        run: uvx --from tamarind-cli==0.7.1 tamarind --json custom-tools validate .
+      - name: smoke test (CPU, no Docker, no GPU; a tiny random-weight Mixtral stands in for ProtGPT3-112M)
+        run: |
+          uv venv --python 3.12 .ci-venv
+          . .ci-venv/bin/activate
+          uv pip install --index-strategy unsafe-best-match --extra-index-url https://download.pytorch.org/whl/cpu \
+            torch==2.10.0 transformers==5.25.0 trl==1.19.0 peft==0.22.0 accelerate==1.16.0 datasets==5.2.0 pyarrow==26.0.1 \
+            pandas==3.1.2 numpy==2.5.5 scipy pytest \
+            https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz
+          python -m pytest tests -q
