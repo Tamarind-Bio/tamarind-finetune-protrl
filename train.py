@@ -90,18 +90,29 @@ def main():
         "hyperparameters": dict(hp),
     }
     steps_per_epoch = max(1, math.ceil(len(split["train"]) / args.batch_size))
-    callback = tm_track.hf_callback(
-        objective=("val/i_reward_correlation", "max"),
-        save_fn=lambda model, tok, path: pt.save_model_dir(model, tok or tokenizer, path),
-        sidecar=sidecar,
-        stride=tm_track.Stride(total_steps=steps_per_epoch * args.num_epochs, max_points=2000),
-    )
-    trainer = pt.build_trainer(args, tokenizer, split, callbacks=[callback])
+    callbacks = [
+        tm_track.hf_callback(
+            objective=("val/i_reward_correlation", "max"),
+            save_fn=lambda model, tok, path: pt.save_model_dir(model, tok or tokenizer, path),
+            sidecar=sidecar,
+            stride=tm_track.Stride(total_steps=steps_per_epoch * args.num_epochs, max_points=2000),
+        )
+    ]
+    # One validation reward value: the correlation is undefined, so it is not reported or ranked on (see the function).
+    correlations_defined = not pt.validation_rewards_tied(split)
+    if not correlations_defined:
+        print(
+            "protrl: WARNING every row of the validation split has the same reward, so the validation correlations are "
+            "undefined: they are not reported and no epoch can be ranked. Every epoch is checkpointed and the last one is "
+            "registered, as the built-in tool did. Use more sequences with differing scores to rank epochs."
+        )
+        callbacks.insert(0, pt.DropUndefinedCorrelations())  # before the tracker, which reads the same metrics dict
+    trainer = pt.build_trainer(args, tokenizer, split, callbacks=callbacks)
     trainer.train()
 
     # No test split exists (the 20% evaluation set is also what picks the epoch). The best epoch's validation metrics are
     # logged again at the best step so the registered model carries them, and as a step-less summary.
-    best_step, best_metrics = _best_evaluation(trainer.state.log_history)
+    best_step, best_metrics = _best_evaluation(trainer.state.log_history, correlations_defined=correlations_defined)
     tm_track.log_final(best_metrics, best_step=best_step)
 
 
@@ -178,9 +189,12 @@ class ProtRLSampler:
         )
 
 
-def _best_evaluation(log_history):
+def _best_evaluation(log_history, correlations_defined=True):
     """(step, val/* metrics) of the evaluation with the highest finite `eval_i_reward_correlation`, as the tracker picked it
-    (the first one wins a tie); (None, {}) when no evaluation had one."""
+    (the first one wins a tie); (None, {}) when no evaluation had one, and always when the correlations are undefined
+    (the Trainer's own log still holds the number upstream computed for them; the tracker never saw it)."""
+    if not correlations_defined:
+        return None, {}
     best_step, best, best_value = None, {}, None
     for entry in log_history:
         value = entry.get("eval_i_reward_correlation")

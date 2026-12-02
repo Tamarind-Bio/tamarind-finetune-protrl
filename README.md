@@ -33,7 +33,7 @@ sequences, and sampling from that model reverses them back.
 | `epochs` | int, 1 to 100 | 3 | passes over the data |
 | `beta` | float, 0.001 to 10 | 0.1 | how far the model may drift from the base (lower moves further) |
 | `learningRate` | float, 1e-7 to 1e-2 | 2e-5 | learning rate |
-| `batchSize` | int, 2 to 64 | 8 | sequences per step; at least 2 because both objectives compare sequences within a batch |
+| `batchSize` | int, 2 to 64 | 8 | sequences per step; at least 2 because both objectives compare sequences within a batch. When the training rows leave a remainder of 1 (for example 25 rows at 8), the last batch of each epoch is one sequence, which carries no preference signal (wDPO: zero loss; GRPO: only the drift penalty); the built-in tool does the same. Pick a batch size that avoids it |
 | `irpoRegularisation` | bool | false | wDPO only: keep high-scoring sequences likely |
 | `tuningMode` | `full` / `lora` / `layers` | `full` | all weights, LoRA adapters (merged before saving), or only the last blocks |
 | `trainableLayers` | int, 0 to 8 | 0 | last blocks to train for `lora` and `layers` (0 = all 8) |
@@ -56,7 +56,7 @@ a 20% validation split (seeded, shuffled), logging every 10 steps.
 
 **No test split.** The validation split picks the epoch and also reports the score, so the numbers are optimistic. With the
 minimum of 10 rows the split is 8 / 2 sequences and upstream itself warns that a Spearman correlation over a batch below 3 is
-unreliable; use a few hundred sequences or more.
+unreliable; use a few hundred sequences or more. If every sequence in the validation split has the same score (possible with heavily tied scores, since the split is seeded), the correlation against it is undefined: it is not reported, no epoch can be ranked, every epoch is checkpointed and the last one is registered, as the built-in tool did, and no `final/*` scores are logged. Partly tied validation scores still get a correlation, with ties ranked by position (upstream's choice), so treat it as approximate.
 
 ## Serving the model
 

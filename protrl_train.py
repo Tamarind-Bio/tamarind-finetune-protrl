@@ -14,7 +14,9 @@ Changes from run_protrl.py, all forced by the platform or by tracking:
   * `main()` is split into `setup` / `build_trainer` so train.py can attach the reporting callback;
   * `save_model_dir` writes one complete checkpoint directory (the merge + the merge guard moved there), so it can run
     at every improving epoch on a COPY of the live model; the built-in saved once, after the last epoch;
-  * no argparse: `Settings` carries what the wrapper passed on the command line.
+  * no argparse: `Settings` carries what the wrapper passed on the command line;
+  * when every row of the validation split has one reward, the validation correlations are not reported (the built-in
+    only logged them; here they would pick the epoch and become the final score), see `validation_rewards_tied`.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ import pandas as pd
 import torch
 from accelerate.utils import set_seed
 from datasets import Dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer
+from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 
 # Upstream imports itself as `src.*`, so its root has to be importable.
 PROTRL_ROOT = os.environ.get("PROTRL_ROOT", "/opt/protrl/ProtRL")
@@ -353,6 +355,40 @@ def setup(args: Settings):
         )
     print(f"protrl: method={args.method} train={len(split['train'])} eval={len(split['test'])}")
     return tokenizer, split
+
+
+# The validation metrics upstream computes as a Spearman correlation against the reward, as the HF Trainer names them.
+CORRELATION_EVAL_KEYS = ("eval_i_reward_correlation", "eval_logp_correlation")
+
+
+def validation_rewards_tied(split) -> bool:
+    """True when every row of the validation split has the same reward (compared at float32, as the collator casts).
+
+    A Spearman correlation against a constant is undefined, and upstream's `spearman_correlation` is meant to return NaN
+    for it ("guard against degenerate (zero-variance) ranks, e.g. constant rewards"). It never does: it ranks with
+    argsort of argsort, which gives tied values distinct ranks, so the guard cannot fire and an arbitrary number comes
+    back (0.8 on a constant validation set in the smoke). The built-in tool only logged that number; here it would pick the
+    best epoch and be reported as the final score. The train-split guard in `setup` does not cover this: the split is
+    seeded and can leave several distinct rewards in training and one in validation. Read by iteration and fail soft,
+    like that guard: a check that cannot read the split must not end a healthy job.
+    """
+    try:
+        rewards = {float(np.float32(row["reward"])) for row in split["test"]}
+    except Exception as e:  # noqa: BLE001 - any read failure degrades to reporting the correlations
+        print(f"protrl: could not check reward variation in the validation split ({e!r}); continuing")
+        return False
+    return len(rewards) < 2
+
+
+class DropUndefinedCorrelations(TrainerCallback):
+    """Remove the validation correlations from an evaluation's metrics, so the tracker that runs after this callback never
+    sees them: no val/*_correlation series, no epoch ranked on them (with the objective absent every epoch is checkpointed
+    and the platform registers the latest, the epoch the built-in tool shipped). Used only when
+    `validation_rewards_tied`."""
+
+    def on_evaluate(self, args, state, control, metrics=None, **kwargs):
+        for key in CORRELATION_EVAL_KEYS:
+            (metrics if metrics is not None else {}).pop(key, None)
 
 
 def build_trainer(args: Settings, tokenizer, split, callbacks: list[Any] | None = None):

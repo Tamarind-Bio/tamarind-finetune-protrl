@@ -190,6 +190,40 @@ def test_training_and_serving_end_to_end(env, monkeypatch, method, tuning, direc
     assert all(float(r["perplexity"]) > 0 for r in rows)
 
 
+@pytest.mark.parametrize("method", ["wdpo", "grpo"])
+def test_a_constant_validation_split_reports_no_correlation_and_ships_the_last_epoch(env, monkeypatch, method):
+    """Several rewards in training and one in the seeded 20% validation split: the guard in setup() passes it. Upstream's
+    Spearman ranks ties by position, so it returns a number (0.8 here) for a constant instead of NaN; that number must not be
+    reported, ranked on or logged as the final score."""
+    from datasets import Dataset
+
+    count = 30
+    split = Dataset.from_list([{"i": i} for i in range(count)]).train_test_split(test_size=0.2, seed=42, shuffle=True)
+    held_out = set(split["test"]["i"])
+    rng = random.Random(1)
+    path = env / "tied.csv"
+    with path.open("w", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["seq", "score"])
+        for i in range(count):
+            seq = "".join(rng.choice(AA) for _ in range(rng.randint(6, 12)))
+            writer.writerow([seq, 1.0 if i in held_out else round(rng.random() * 5, 3)])
+    monkeypatch.setenv("csvFile", str(path))
+
+    run_dir = _train(env, monkeypatch, method=method, tuningMode="full", direction="1", epochs=3)
+
+    metrics = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines() if line.strip()]
+    names = {k for m in metrics for k in m}
+    assert {"val/loss", "train/i_reward_correlation"} <= names, sorted(names)  # the rest is still reported
+    assert not {n for n in names if n.endswith("_correlation") and n.split("/")[0] in ("val", "final")}, sorted(names)
+    assert not any(n.startswith("final/val/") for n in names), sorted(names)  # no best epoch to score
+    records = [json.loads(line) for line in (run_dir / "checkpoints.jsonl").read_text().splitlines() if line.strip()]
+    assert len(records) >= 2  # with the objective absent every evaluation is checkpointed
+    assert all("val/i_reward_correlation" not in r["metrics"] for r in records)
+    registered = _registered(run_dir)
+    assert registered.name == max((Path(r["path"]) for r in records if Path(r["path"]).exists()), key=lambda p: p.name).name
+
+
 def test_predictor_refuses_a_checkpoint_without_a_direction(env, monkeypatch):
     run_dir = _train(env, monkeypatch, method="wdpo", tuningMode="full", direction="1")
     registered = _registered(run_dir)
