@@ -6,7 +6,7 @@
   "cpu": 4,
   "inputs": [
     {
-      "name": "baseModel",
+      "name": "protrlModel",
       "type": "dropdown",
       "options": ["AI4PD/ProtGPT3-112M"],
       "default": "AI4PD/ProtGPT3-112M",

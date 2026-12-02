@@ -39,7 +39,7 @@ sequences, and sampling from that model reverses them back.
 | `trainableLayers` | int, 0 to 8 | 0 | last blocks to train for `lora` and `layers` (0 = all 8) |
 | `loraRank`, `loraAlpha`, `loraDropout`, `loraTargets` | int, int, float, `attention` / `attention+experts` | 8, 16, 0.05, `attention` | LoRA settings; `attention+experts` needs `loraDropout` 0 |
 
-Input (not a hyperparameter): `baseModel`, a single option, `AI4PD/ProtGPT3-112M`. Fixed as in the built-in tool: seed 42,
+Input (not a hyperparameter): `protrlModel`, a single option, `AI4PD/ProtGPT3-112M`. Fixed as in the built-in tool: seed 42,
 a 20% validation split (seeded, shuffled), logging every 10 steps.
 
 ## What it reports
@@ -69,6 +69,8 @@ model record and silently used `1` when it was missing). Sampling is not seeded.
 
 ## Differences from the built-in Tamarind tool
 
+* **Renamed input.** `baseModel` is `protrlModel` here: the platform reads a submit that sets `baseModel` (or `model`, `modelId`,
+  `trainingJob`, `task`) as attaching a finetuned model, so a tool with a predictor cannot use those names.
 * **Best epoch ships, not the last.** The built-in kept the last epoch (`save_total_limit=1`, no best-model selection).
   Tracking requires a checkpoint per improving epoch and the platform registers the best by `val/i_reward_correlation`.
   Each checkpoint writes a 0.45 GB merged model.

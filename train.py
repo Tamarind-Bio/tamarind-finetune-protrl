@@ -57,10 +57,10 @@ def main():
     import protrl_train as pt
 
     hp = tm.hyperparameters()
-    base_model = _setting("baseModel", pt.BASE_MODEL_ID)
+    base_model = _setting("protrlModel", pt.BASE_MODEL_ID)
     if base_model != pt.BASE_MODEL_ID:
         # The built-in staged only an allow-list of base models; this image holds one.
-        raise ValueError(f"baseModel must be {pt.BASE_MODEL_ID}; got '{base_model}'")
+        raise ValueError(f"protrlModel must be {pt.BASE_MODEL_ID}; got '{base_model}'")
 
     # The training table: rows of (prompt = direction token, sequence, reward), built exactly as the built-in tool built it.
     rows, _ = protrl_data.prepare_training_frame(
