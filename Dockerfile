@@ -7,6 +7,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
+# The platform runs the tool as uid 1000, which this image has no passwd entry for. torch 2.10 calls getpass.getuser() while
+# importing torch._dynamo (and transformers imports that through peft), which raises KeyError: 'getpwuid(): uid not found: 1000'
+# (staging job log). Name uid 1000, and set USER/LOGNAME, which getpass.getuser() reads before it asks the passwd database.
+RUN useradd --uid 1000 --no-create-home --shell /usr/sbin/nologin ubuntu
+ENV USER=ubuntu LOGNAME=ubuntu
+
 # torch 2.10.0 with CUDA 12.8 wheels (the built-in image was measured on torch 2.10).
 RUN pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
 
