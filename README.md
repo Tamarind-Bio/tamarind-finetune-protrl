@@ -65,7 +65,9 @@ sampling, no input file. Inputs: `numSequences` (1 to 1000, default 20), `maxLen
 `temperature` (0.1 to 2.0, default 1.0), `topP` (0.1 to 1.0, default 1.0). Output `predictions.csv`: `design_id`, `sequence`
 (always N to C), `length`, `perplexity` (over the generated residues only). The direction token the model was trained with
 is read from the checkpoint's `tamarind_sidecar.json`; a checkpoint without it is refused (the built-in tool read it from the
-model record and silently used `1` when it was missing). Sampling is not seeded.
+model record and silently used `1` when it was missing). Sampling is not seeded. As in the built-in tool, a sequence ends at the first
+`<|eos|>` or `<|pad|>` the model samples, but its perplexity is scored on the row up to the first `<|eos|>`, so a sampled `<|pad|>` before it
+leaves the perplexity covering residues the returned sequence does not contain.
 
 ## Differences from the built-in Tamarind tool
 
