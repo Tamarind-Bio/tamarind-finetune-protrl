@@ -56,7 +56,7 @@ a 20% validation split (seeded, shuffled), logging every 10 steps.
 
 **No test split.** The validation split picks the epoch and also reports the score, so the numbers are optimistic. With the
 minimum of 10 rows the split is 8 / 2 sequences and upstream itself warns that a Spearman correlation over a batch below 3 is
-unreliable; use a few hundred sequences or more. If every sequence in the validation split has the same score (possible with heavily tied scores, since the split is seeded), the correlation against it is undefined: it is not reported, no epoch can be ranked, every epoch is checkpointed and the last one is registered, as the built-in tool did, and no `final/*` scores are logged. Partly tied validation scores still get a correlation, with ties ranked by position (upstream's choice), so treat it as approximate.
+unreliable; use a few hundred sequences or more. Each correlation is computed inside one batch and the batches' values are averaged. A batch whose scores are all equal has no defined correlation, and upstream's guard for that never fires (it ranks ties by position, so it reports an arbitrary number: 0.8 in the smoke); such a batch is left out of the average here, in training (`train/*`) and in validation alike. If every validation batch is like that (for example every sequence of the validation split has the same score, possible with heavily tied scores since the split is seeded, or the scores are binary and the batches small), the correlation is not reported for that epoch: no epoch can be ranked, every epoch is checkpointed and the last one is registered, as the built-in tool did, and no `final/*` scores are logged. Use a larger `batchSize` or more varied scores. Batches that are only partly tied still get a correlation, with ties ranked by position (upstream's choice), so treat it as approximate.
 
 ## Serving the model
 
@@ -74,6 +74,8 @@ model record and silently used `1` when it was missing). Sampling is not seeded.
 * **Best epoch ships, not the last.** The built-in kept the last epoch (`save_total_limit=1`, no best-model selection).
   Tracking requires a checkpoint per improving epoch and the platform registers the best by `val/i_reward_correlation`.
   Each checkpoint writes a 0.45 GB merged model.
+* **Correlations of constant batches are left out.** The built-in logged upstream's arbitrary number for a batch whose scores are all
+  equal; here that batch has no correlation (see "What it reports"), because the best epoch is chosen on it.
 * **Direction token in the artifact.** Written to `tamarind_sidecar.json` in every checkpoint (see above).
 * **Memory.** The predictor declares 24Gi (the built-in inference tool used 16Gi, which custom tools cannot declare) and L4
   (the built-in also allowed an L40S tier). Training is L40S, 32Gi, 8 hours, as before.

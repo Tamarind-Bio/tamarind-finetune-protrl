@@ -15,8 +15,11 @@ Changes from run_protrl.py, all forced by the platform or by tracking:
   * `save_model_dir` writes one complete checkpoint directory (the merge + the merge guard moved there), so it can run
     at every improving epoch on a COPY of the live model; the built-in saved once, after the last epoch;
   * no argparse: `Settings` carries what the wrapper passed on the command line;
-  * when every row of the validation split has one reward, the validation correlations are not reported (the built-in
-    only logged them; here they would pick the epoch and become the final score), see `validation_rewards_tied`.
+  * a Spearman correlation over a batch whose rewards (or log-ratios) do not vary is undefined, and upstream's guard for that
+    never fires (it ranks ties by position), so it returned an arbitrary number that the built-in only logged; here it would
+    pick the epoch and become the final score. `_methods` routes every consumer of `spearman_correlation` (the training and
+    evaluation batches of both trainers) through `defined_spearman`, which returns NaN for such a batch, as upstream means to;
+    upstream already leaves a NaN out of the averages it reports.
 """
 
 from __future__ import annotations
@@ -34,7 +37,7 @@ import pandas as pd
 import torch
 from accelerate.utils import set_seed
 from datasets import Dataset
-from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
+from transformers import AutoModelForCausalLM, AutoTokenizer
 
 # Upstream imports itself as `src.*`, so its root has to be importable.
 PROTRL_ROOT = os.environ.get("PROTRL_ROOT", "/opt/protrl/ProtRL")
@@ -59,15 +62,60 @@ def _methods() -> dict[str, tuple[Any, Any]]:
     """The upstream trainer and argument classes per method (importing them needs $PROTRL_ROOT on sys.path)."""
     if PROTRL_ROOT not in sys.path:
         sys.path.insert(0, PROTRL_ROOT)
+    import src.pLM_GRPO
+    import src.pLM_weightedDPO
     from src.pLM_GRPO import ProtRL_GRPOTrainer
     from src.pLM_weightedDPO import ProtRL_wDPOTrainer, ProtRL_wDPOTrainingArgument
     from src.ProtRL_Trainer import ProtRLTrainingArgument
+
+    # Each trainer module imported the function by name, so each has its own binding. Reading the attribute (no default) fails loudly
+    # if a different upstream commit renames it.
+    for trainer_module in (src.pLM_GRPO, src.pLM_weightedDPO):
+        trainer_module.spearman_correlation = defined_spearman(trainer_module.spearman_correlation)
 
     # GRPO reuses the base argument class; wDPO carries its own subclass.
     return {
         "grpo": (ProtRL_GRPOTrainer, ProtRLTrainingArgument),
         "wdpo": (ProtRL_wDPOTrainer, ProtRL_wDPOTrainingArgument),
     }
+
+
+def _has_no_variation(values: torch.Tensor) -> bool:
+    """True when every element is equal (exact comparison: the collator already cast the rewards to float32)."""
+    flat = values.reshape(-1)
+    return flat.numel() > 0 and bool((flat == flat[0]).all())
+
+
+_WARNED_UNDEFINED = False
+
+
+def defined_spearman(spearman):
+    """`spearman` (upstream's `spearman_correlation`) with its own documented guard made to work: NaN when either side has no variation.
+
+    Upstream ranks with argsort of argsort, which gives tied values distinct ranks, so its "constant rewards" check on the ranks
+    never fires and a constant batch yields an arbitrary number (0.8 on one in the smoke). Upstream's trainers already skip a NaN
+    correlation when they average a batch's metrics into the epoch's, so a constant batch simply drops out of the average and an
+    epoch whose batches are all constant has no correlation at all. Idempotent. Only the correlation changes: the loss, the optimizer
+    step and every other metric are untouched.
+    """
+    if getattr(spearman, "_protrl_defined_only", False):
+        return spearman
+
+    def defined(x, y, *args, **kwargs):
+        global _WARNED_UNDEFINED
+        if _has_no_variation(x) or _has_no_variation(y):
+            if not _WARNED_UNDEFINED:
+                _WARNED_UNDEFINED = True
+                print(
+                    "protrl: WARNING a batch had no variation in its rewards (or its log-probabilities), so its Spearman correlation "
+                    "is undefined: it is left out of the reported averages (upstream would report an arbitrary number). Scores that "
+                    "repeat a lot (binary assays) make this common; use a larger batchSize or more varied scores."
+                )
+            return torch.tensor(float("nan"), device=x.device)
+        return spearman(x, y, *args, **kwargs)
+
+    defined._protrl_defined_only = True
+    return defined
 
 
 class SettingsError(ValueError):
@@ -357,20 +405,12 @@ def setup(args: Settings):
     return tokenizer, split
 
 
-# The validation metrics upstream computes as a Spearman correlation against the reward, as the HF Trainer names them.
-CORRELATION_EVAL_KEYS = ("eval_i_reward_correlation", "eval_logp_correlation")
-
-
 def validation_rewards_tied(split) -> bool:
     """True when every row of the validation split has the same reward (compared at float32, as the collator casts).
 
-    A Spearman correlation against a constant is undefined, and upstream's `spearman_correlation` is meant to return NaN
-    for it ("guard against degenerate (zero-variance) ranks, e.g. constant rewards"). It never does: it ranks with
-    argsort of argsort, which gives tied values distinct ranks, so the guard cannot fire and an arbitrary number comes
-    back (0.8 on a constant validation set in the smoke). The built-in tool only logged that number; here it would pick the
-    best epoch and be reported as the final score. The train-split guard in `setup` does not cover this: the split is
-    seeded and can leave several distinct rewards in training and one in validation. Read by iteration and fail soft,
-    like that guard: a check that cannot read the split must not end a healthy job.
+    Used only to warn: `defined_spearman` is what keeps the undefined correlations out of the report. The train-split guard in
+    `setup` does not cover this: the split is seeded and can leave several distinct rewards in training and one in validation.
+    Read by iteration and fail soft, like that guard: a check that cannot read the split must not end a healthy job.
     """
     try:
         rewards = {float(np.float32(row["reward"])) for row in split["test"]}
@@ -378,17 +418,6 @@ def validation_rewards_tied(split) -> bool:
         print(f"protrl: could not check reward variation in the validation split ({e!r}); continuing")
         return False
     return len(rewards) < 2
-
-
-class DropUndefinedCorrelations(TrainerCallback):
-    """Remove the validation correlations from an evaluation's metrics, so the tracker that runs after this callback never
-    sees them: no val/*_correlation series, no epoch ranked on them (with the objective absent every epoch is checkpointed
-    and the platform registers the latest, the epoch the built-in tool shipped). Used only when
-    `validation_rewards_tied`."""
-
-    def on_evaluate(self, args, state, control, metrics=None, **kwargs):
-        for key in CORRELATION_EVAL_KEYS:
-            (metrics if metrics is not None else {}).pop(key, None)
 
 
 def build_trainer(args: Settings, tokenizer, split, callbacks: list[Any] | None = None):

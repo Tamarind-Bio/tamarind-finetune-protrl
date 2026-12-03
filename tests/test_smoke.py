@@ -191,15 +191,25 @@ def test_training_and_serving_end_to_end(env, monkeypatch, method, tuning, direc
 
 
 @pytest.mark.parametrize("method", ["wdpo", "grpo"])
-def test_a_constant_validation_split_reports_no_correlation_and_ships_the_last_epoch(env, monkeypatch, method):
-    """Several rewards in training and one in the seeded 20% validation split: the guard in setup() passes it. Upstream's
-    Spearman ranks ties by position, so it returns a number (0.8 here) for a constant instead of NaN; that number must not be
-    reported, ranked on or logged as the final score."""
+@pytest.mark.parametrize(
+    ("held_out_rewards", "batch_size"),
+    [
+        pytest.param([1.0] * 6, 4, id="every validation row has one reward"),
+        # Two rewards in the split, but ProtRL computes each correlation inside one evaluation batch of 3, and each batch is constant.
+        pytest.param([1.0, 1.0, 1.0, 2.0, 2.0, 2.0], 3, id="every validation batch has one reward"),
+    ],
+)
+def test_validation_batches_without_reward_variation_report_no_correlation_and_the_last_epoch_ships(
+    env, monkeypatch, method, held_out_rewards, batch_size
+):
+    """Several rewards in training and, in the seeded 20% validation split (6 of 30 rows, taken in order into evaluation batches), none
+    within any batch: the guard in setup() passes it. Upstream's Spearman ranks ties by position, so it returns a number (0.8 here) for a
+    constant instead of NaN; that number must not be reported, ranked on or logged as the final score."""
     from datasets import Dataset
 
     count = 30
     split = Dataset.from_list([{"i": i} for i in range(count)]).train_test_split(test_size=0.2, seed=42, shuffle=True)
-    held_out = set(split["test"]["i"])
+    held_out = dict(zip(split["test"]["i"], held_out_rewards, strict=True))  # CSV row -> reward, in evaluation order
     rng = random.Random(1)
     path = env / "tied.csv"
     with path.open("w", newline="") as handle:
@@ -207,10 +217,10 @@ def test_a_constant_validation_split_reports_no_correlation_and_ships_the_last_e
         writer.writerow(["seq", "score"])
         for i in range(count):
             seq = "".join(rng.choice(AA) for _ in range(rng.randint(6, 12)))
-            writer.writerow([seq, 1.0 if i in held_out else round(rng.random() * 5, 3)])
+            writer.writerow([seq, held_out[i] if i in held_out else round(rng.random() * 5, 3)])
     monkeypatch.setenv("csvFile", str(path))
 
-    run_dir = _train(env, monkeypatch, method=method, tuningMode="full", direction="1", epochs=3)
+    run_dir = _train(env, monkeypatch, method=method, tuningMode="full", direction="1", epochs=3, batchSize=batch_size)
 
     metrics = [json.loads(line) for line in (run_dir / "metrics.jsonl").read_text().splitlines() if line.strip()]
     names = {k for m in metrics for k in m}
@@ -222,6 +232,26 @@ def test_a_constant_validation_split_reports_no_correlation_and_ships_the_last_e
     assert all("val/i_reward_correlation" not in r["metrics"] for r in records)
     registered = _registered(run_dir)
     assert registered.name == max((Path(r["path"]) for r in records if Path(r["path"]).exists()), key=lambda p: p.name).name
+
+
+def test_every_consumer_of_the_spearman_correlation_leaves_a_batch_without_variation_undefined(env):
+    """The one rule behind the test above: upstream's function, as BOTH trainer modules bind it, is NaN when either side has no
+    variation (the training batches of a binary assay included) and is upstream's own number otherwise."""
+    import torch
+
+    import protrl_train
+
+    modules = ("src.pLM_GRPO", "src.pLM_weightedDPO")
+    protrl_train._methods()
+    first = {name: sys.modules[name].spearman_correlation for name in modules}
+    protrl_train._methods()
+    assert all(sys.modules[name].spearman_correlation is first[name] for name in modules)  # idempotent: no second wrapper stacked
+    varied, tied = torch.tensor([0.3, -1.2, 0.8, 0.1]), torch.tensor([1.0, 1.0, 1.0, 1.0])
+    for name in modules:
+        spearman = sys.modules[name].spearman_correlation
+        assert math.isnan(spearman(varied, tied).item()) and math.isnan(spearman(tied, varied).item())
+        assert spearman(varied, torch.tensor([1.0, 0.0, 3.0, 2.0])).item() == pytest.approx(0.8)  # upstream's value, unchanged
+        assert math.isnan(spearman(varied[:2], torch.tensor([1.0, 2.0])).item())  # under 3 samples: upstream's own NaN
 
 
 def test_predictor_refuses_a_checkpoint_without_a_direction(env, monkeypatch):
