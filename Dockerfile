@@ -52,7 +52,10 @@ assert t.encode('1') == [1, 4], t.encode('1'); \
 print('protrl image gate OK')"
 
 # Nothing is fetched from the Hub at run time.
-ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
+# transformers 5.25 requires the `kernels` package and, when from_pretrained is not told otherwise, kernelizes the model with Hub kernels
+# (kernels-community/rotary for this model). Offline that raises ValueError 'Version 2 of kernels-community/rotary is not available in
+# the local cache' on a GPU (staging job log); the CPU smoke never reached it. USE_HUB_KERNELS=NO keeps the stock PyTorch layers.
+ENV HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO
 
 WORKDIR /app
 COPY . /app
