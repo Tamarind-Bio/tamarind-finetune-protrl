@@ -3,8 +3,10 @@
 FROM python:3.12-slim
 ENV PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 DEBIAN_FRONTEND=noninteractive
 
+# gcc and libc6-dev: trl 1.19's Triton kernel (trl/kernels/logprob_entropy.py) makes Triton compile its CUDA helper module on first use,
+# which raised 'RuntimeError: Failed to find C compiler' on the first training step (staging job log). python:3.12-slim has no compiler.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends curl ca-certificates \
+    && apt-get install -y --no-install-recommends curl ca-certificates gcc libc6-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # The platform runs the tool as uid 1000, which this image has no passwd entry for. torch 2.10 calls getpass.getuser() while
