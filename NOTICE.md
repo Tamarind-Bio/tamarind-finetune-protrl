@@ -7,4 +7,4 @@ The files Tamarind wrote in this repository are under the same licence as the pr
 | Component | Licence | Source | Notes |
 |---|---|---|---|
 | ProtRL (AI4PDLab/ProtRL) | MIT | https://github.com/AI4PDLab/ProtRL | licence text in `third_party/ProtRL-LICENSE-MIT.txt` |
-| ProtGPT3 weights (AI4PD/ProtGPT3-112M, AI4PD/ProtGPT3-1.3B) | UNRESOLVED: neither model card has a licence field or licence text | https://huggingface.co/AI4PD | OPEN: needs a statement from the authors before this repo or image is public |
+| ProtGPT3 weights (AI4PD/ProtGPT3-112M, AI4PD/ProtGPT3-1.3B) | MIT, assumed. Assumed the same as the tool's code (Kyle's rule, 2026-12-03: where no weights licence is stated, use the code's). Checked 2026-12-03: neither model card has a licence field or any licence text, and neither ProtRL's README nor the AI4PD org states one for ProtGPT3 (the same org's ProtGPT2, ZymCTRL and REXzyme cards say apache-2.0, which is a pointer, not a statement for ProtGPT3) | https://huggingface.co/AI4PD | weights; not stored in this repository. Confirm with the authors if this goes public. |
