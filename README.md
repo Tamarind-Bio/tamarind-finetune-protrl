@@ -37,7 +37,7 @@ sequences, and sampling from that model reverses them back.
 | `irpoRegularisation` | bool | false | wDPO only: keep high-scoring sequences likely |
 | `tuningMode` | `full` / `lora` / `layers` | `full` | all weights, LoRA adapters (merged before saving), or only the last blocks |
 | `trainableLayers` | int, 0 to 8 | 0 | last blocks to train for `lora` and `layers` (0 = all 8) |
-| `loraRank`, `loraAlpha`, `loraDropout`, `loraTargets` | int, int, float, `attention` / `attention+experts` | 8, 16, 0.05, `attention` | LoRA settings; `attention+experts` needs `loraDropout` 0 |
+| `loraRank`, `loraAlpha`, `loraDropout`, `loraTargets` | int, int, float, `attention` / `attention+experts` | 8, 16, 0.05, `attention` | LoRA settings; `attention+experts` needs `loraDropout` 0. **On this image (transformers 5.25.0) `attention+experts` adapts the attention projections only**: the Mixtral experts are fused parameters there, so the `w1`/`w2`/`w3` targets match no module. The built-in tool carries the same target list; the run prints a warning |
 
 Input (not a hyperparameter): `protrlModel`, a single option, `AI4PD/ProtGPT3-112M`. Fixed as in the built-in tool: seed 42,
 a 20% validation split (seeded, shuffled), logging every 10 steps.

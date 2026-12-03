@@ -211,6 +211,15 @@ def build_lora_config(args: Settings):
         f"protrl: lora rank={args.lora_rank} alpha={args.lora_alpha} "
         f"targets={args.lora_targets} layers={layers if layers is not None else f'all {n_layers}'}"
     )
+    if args.lora_targets == "attention+experts":
+        # Measured on the pinned transformers 5.25.0 (modeling_mixtral.py): MixtralExperts holds fused gate_up_proj and down_proj
+        # PARAMETERS, so w1/w2/w3 match no module. The built-in tool carries the same target list (run_protrl.py), so the port keeps
+        # it and says so rather than letting the option read as if experts were trained.
+        print(
+            "protrl: WARNING loraTargets=attention+experts adapts the attention projections only: transformers 5.x stores the "
+            "Mixtral experts as fused parameters, so the w1/w2/w3 targets match no module (the built-in tool behaves the same)",
+            flush=True,
+        )
     kwargs = {
         "r": args.lora_rank,
         "lora_alpha": args.lora_alpha,
