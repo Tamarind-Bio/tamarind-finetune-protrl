@@ -61,6 +61,7 @@ def main():
     if base_model != pt.BASE_MODEL_ID:
         # The built-in staged only an allow-list of base models; this image holds one.
         raise ValueError(f"protrlModel must be {pt.BASE_MODEL_ID}; got '{base_model}'")
+    tm.base_model(base_model)
 
     # The training table: rows of (prompt = direction token, sequence, reward), built exactly as the built-in tool built it.
     rows, _ = protrl_data.prepare_training_frame(
