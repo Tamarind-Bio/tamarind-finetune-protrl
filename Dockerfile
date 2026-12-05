@@ -23,7 +23,7 @@ RUN pip install torch==2.10.0 --index-url https://download.pytorch.org/whl/cu128
 RUN pip install transformers==5.25.0 trl==1.19.0 peft==0.22.0 accelerate==1.16.0 datasets==5.2.0 pyarrow==26.0.1 pandas==3.1.2 numpy==2.5.5 scipy
 
 # The SDK from a pinned commit of the public repo: PyPI 0.7.1 lacks tm.log_dataset and @tm.splitter.
-RUN pip install https://github.com/Tamarind-Bio/tamarind-cli/archive/23aa8b33d5e0af24c53518a4eb9739329696eecf.tar.gz
+RUN pip install https://github.com/Tamarind-Bio/tamarind-cli/archive/c8aca7ebf7a488032334caa7f3eb719caeb75183.tar.gz
 
 # Upstream ProtRL (MIT), used unmodified by protrl_train.py: pinned commit of AI4PDLab/ProtRL (main as of 2026-07-20).
 # The built-in image's checkout revision is not recorded anywhere readable; this is the public head the audit read.
