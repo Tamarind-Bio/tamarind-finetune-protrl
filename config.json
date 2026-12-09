@@ -20,23 +20,26 @@
       "extension": ["csv"],
       "required": true,
       "displayName": "Training Data (CSV)",
-      "descr": "One row per sequence, with a column of amino-acid sequences and a column of scores. Scores can come from an assay, a predictor, or any metric you want to optimize for. At least 10 usable rows with at least two different scores."
+      "descr": "One row per sequence, with a column of amino-acid sequences and a column of scores. Scores can come from an assay, a predictor, or any metric you want to optimize for. At least 10 usable rows with at least two different scores.",
+      "example": "protrl-finetune-example.csv"
     },
     {
       "name": "sequenceColumn",
-      "type": "text",
+      "type": "column",
       "required": true,
       "default": "sequence",
       "displayName": "Sequence Column",
-      "descr": "Name of the CSV column holding the amino-acid sequences."
+      "descr": "Name of the CSV column holding the amino-acid sequences.",
+      "example": "sequence"
     },
     {
       "name": "rewardColumn",
-      "type": "text",
+      "type": "column",
       "required": true,
       "default": "reward",
       "displayName": "Score Column",
-      "descr": "Name of the CSV column holding the score to optimize. Higher is treated as better, so invert the sign first if lower is better for your metric."
+      "descr": "Name of the CSV column holding the score to optimize. Higher is treated as better, so invert the sign first if lower is better for your metric.",
+      "example": "score"
     }
   ]
 }
