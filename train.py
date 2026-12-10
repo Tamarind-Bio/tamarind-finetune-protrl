@@ -26,19 +26,61 @@ import tm_track
     cpu=4,
     timeout_hours=8,
     hyperparameters={
-        "method": tm.Choice("wdpo", ["wdpo", "grpo"]),
-        "direction": tm.Choice("1", ["1", "2"]),
+        "method": tm.Choice(
+            "wdpo", ["wdpo", "grpo"],
+            options_descr={
+                "wdpo": {"displayName": "Weighted DPO",
+                         "descr": "Preference optimization weighted by how far apart the scores are. A good default."},
+                "grpo": {"displayName": "GRPO",
+                         "descr": "Group-relative policy optimization: each sequence is scored against the rest of the batch."},
+            },
+        ),
+        "direction": tm.Choice(
+            "1", ["1", "2"],
+            options_descr={"1": {"displayName": "N to C (forward)"}, "2": {"displayName": "C to N (reverse)"}},
+        ),
         "epochs": tm.Int(3, 1, 100),
         "beta": tm.Float(0.1, 0.001, 10.0),
         "learningRate": tm.Float(2e-5, 1e-7, 1e-2),
         "batchSize": tm.Int(8, 2, 64),
-        "irpoRegularisation": tm.Bool(False),
-        "tuningMode": tm.Choice("full", ["full", "lora", "layers"]),
-        "trainableLayers": tm.Int(0, 0, 8),
-        "loraRank": tm.Int(8, 1, 256),
-        "loraAlpha": tm.Int(16, 1, 1024),
-        "loraDropout": tm.Float(0.05, 0.0, 0.9),
-        "loraTargets": tm.Choice("attention", ["attention", "attention+experts"]),
+        "irpoRegularisation": tm.Bool(
+            False, conditionals=[{"otherSettingName": "method", "checkType": "equals", "otherSettingValue": "wdpo"}]
+        ),
+        "tuningMode": tm.Choice(
+            "full", ["full", "lora", "layers"],
+            options_descr={
+                "full": {"displayName": "Full", "descr": "Update every weight in the model. The default."},
+                "lora": {"displayName": "LoRA",
+                         "descr": "Train small adapter matrices instead of the full weights. Cheaper and less prone to "
+                                  "overfitting on a small dataset. The adapter is merged back into the model, so the result "
+                                  "is used exactly like any other finetuned model."},
+                "layers": {"displayName": "Selected layers",
+                           "descr": "Update only the last few transformer blocks and freeze the rest."},
+            },
+        ),
+        "trainableLayers": tm.Int(
+            0, 0, 8, conditionals=[{"otherSettingName": "tuningMode", "checkType": "not-equals", "otherSettingValue": "full"}]
+        ),
+        "loraRank": tm.Int(
+            8, 1, 256, conditionals=[{"otherSettingName": "tuningMode", "checkType": "equals", "otherSettingValue": "lora"}]
+        ),
+        "loraAlpha": tm.Int(
+            16, 1, 1024, conditionals=[{"otherSettingName": "tuningMode", "checkType": "equals", "otherSettingValue": "lora"}]
+        ),
+        "loraDropout": tm.Float(
+            0.05, 0.0, 0.9, conditionals=[{"otherSettingName": "tuningMode", "checkType": "equals", "otherSettingValue": "lora"}]
+        ),
+        "loraTargets": tm.Choice(
+            "attention", ["attention", "attention+experts"],
+            options_descr={
+                "attention": {"displayName": "Attention only",
+                              "descr": "Adapt the attention projections. The standard choice."},
+                "attention+experts": {"displayName": "Attention and experts",
+                                      "descr": "Also adapt the mixture-of-experts feed-forward matrices. More capacity, "
+                                               "more memory. Requires LoRA Dropout to be 0."},
+            },
+            conditionals=[{"otherSettingName": "tuningMode", "checkType": "equals", "otherSettingValue": "lora"}],
+        ),
     },
     objective=("val/i_reward_correlation", "max"),
     artifact="model",
